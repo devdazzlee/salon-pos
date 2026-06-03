@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-/** Primary action button — use on all main CTAs */
+/** Primary action button for main CTAs */
 export const salonBtnPrimary =
   "bg-violet-600 hover:bg-violet-700 text-white shadow-sm";
 
@@ -88,7 +88,7 @@ export function SalonSectionCard({
       )}
     >
       {(title || actions) && (
-        <CardHeader className="border-b border-slate-100 bg-slate-50/50 px-6 py-4">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 px-4 py-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               {title && (
@@ -117,7 +117,7 @@ export function SalonFilterBar({
   return (
     <div
       className={cn(
-        "flex flex-col gap-4 border-b border-slate-100 bg-white px-6 py-4 sm:flex-row sm:flex-wrap sm:items-end",
+        "w-full border-b border-slate-100 bg-white px-4 py-4 sm:px-5",
         className
       )}
     >
@@ -136,7 +136,7 @@ export function SalonEmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+    <div className="flex flex-col items-center justify-center px-4 py-16 text-center sm:px-5">
       <p className="text-base font-medium text-slate-800">{title}</p>
       {description && <p className="mt-1 max-w-sm text-sm text-slate-500">{description}</p>}
       {action && <div className="mt-4">{action}</div>}

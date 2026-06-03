@@ -77,8 +77,16 @@ export const salonApi = {
   appointments: (params?: Record<string, string>) =>
     apiClient.get("/salon/appointments", { params }),
 
-  createAppointment: (data: Record<string, unknown>) =>
-    apiClient.post("/salon/appointments", data),
+  createAppointment: (data: {
+    customer_id: string;
+    service_id: string;
+    appointment_date: string;
+    booking_source?: BookingSource;
+    notes?: string;
+    auto_assign?: boolean;
+    employee_id?: string;
+    start_time?: string;
+  }) => apiClient.post("/salon/appointments", data),
 
   updateAppointment: (id: string, data: Record<string, unknown>) =>
     apiClient.put(`/salon/appointments/${id}`, data),

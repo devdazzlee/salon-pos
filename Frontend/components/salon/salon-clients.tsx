@@ -225,11 +225,11 @@ export function SalonClients() {
               <TableBody>
                   {clients.map((c) => (
                     <TableRow key={c.id}>
-                      <TableCell className="font-medium">{c.name ?? "—"}</TableCell>
-                      <TableCell>{c.phone_number || c.mobile_number || "—"}</TableCell>
-                      <TableCell>{c.email || "—"}</TableCell>
+                      <TableCell className="font-medium">{c.name ?? "-"}</TableCell>
+                      <TableCell>{c.phone_number || c.mobile_number || "-"}</TableCell>
+                      <TableCell>{c.email || "-"}</TableCell>
                       <TableCell className="max-w-[200px] truncate text-gray-500">
-                        {c.salon_notes || "—"}
+                        {c.salon_notes || "-"}
                       </TableCell>
                       <TableCell className="text-right space-x-1">
                         <Button
@@ -370,10 +370,10 @@ export function SalonClients() {
             <div className="space-y-4 text-sm">
               <p>
                 <span className="text-gray-500">Phone:</span>{" "}
-                {viewClient.phone_number || viewClient.mobile_number || "—"}
+                {viewClient.phone_number || viewClient.mobile_number || "-"}
               </p>
               <p>
-                <span className="text-gray-500">Email:</span> {viewClient.email || "—"}
+                <span className="text-gray-500">Email:</span> {viewClient.email || "-"}
               </p>
               {viewClient.salon_notes && (
                 <p>

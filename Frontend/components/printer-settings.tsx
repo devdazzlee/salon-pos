@@ -229,10 +229,10 @@ export function PrinterSettings() {
             <p className="text-sm font-medium text-gray-900">
               Local Print Server{" "}
               {serverOnline === null
-                ? "— checking…"
+                ? "Checking…"
                 : serverOnline
-                ? "— Connected"
-                : "— Offline"}
+                ? "Connected"
+                : "Offline"}
             </p>
             <p className="text-xs text-gray-500">
               {serverOnline
@@ -483,7 +483,7 @@ export function PrinterSettings() {
         <span className="text-lg leading-none">💡</span>
         <span>
           <strong>Tip:</strong> Changes are saved automatically and apply
-          everywhere in the POS — you don't need to select the printer again on
+          everywhere in the POS. You don't need to select the printer again on
           other screens.
         </span>
       </div>

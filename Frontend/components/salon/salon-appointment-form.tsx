@@ -27,6 +27,8 @@ import { ClientSearchCombobox } from "./client-search-combobox";
 import { UserPlus, Search, Clock, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+type StaffMode = "specific" | "next_available";
+
 interface SalonAppointmentFormProps {
   onSuccess?: () => void;
   initial?: {
@@ -50,7 +52,7 @@ function defaultAppointmentForm(initial?: SalonAppointmentFormProps["initial"]) 
     client_phone: initial?.client_phone ?? "",
     service_id: initial?.service_id ?? "",
     employee_id: initial?.employee_id ?? "",
-    any_staff: false,
+    staff_mode: (initial?.employee_id ? "specific" : "next_available") as StaffMode,
     appointment_date:
       initial?.appointment_date ?? new Date().toISOString().slice(0, 10),
     start_time: initial?.start_time ?? "",
@@ -68,9 +70,14 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
   const [slots, setSlots] = useState<{ start_time: string; end_time: string }[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
+  const [preview, setPreview] = useState<{
+    employee_name: string;
+    start_time: string;
+  } | null>(null);
+
   const submitAction = useAsyncAction();
   const createClientAction = useAsyncAction();
-  const earliestAction = useAsyncAction();
+  const previewAction = useAsyncAction();
 
   const [form, setForm] = useState(() => defaultAppointmentForm(initial));
 
@@ -81,65 +88,128 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
         setServices(unwrap(sRes) ?? []);
         setStaff(unwrap(stRes) ?? []);
       })
+      .catch((e) => {
+        toast({
+          title: getApiErrorMessage(e, "Failed to load booking form"),
+          variant: "destructive",
+        });
+      })
       .finally(() => setBootLoading(false));
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
-    if (!form.service_id || !form.appointment_date || form.any_staff) {
+    setPreview(null);
+    if (form.staff_mode !== "specific") {
       setSlots([]);
       return;
     }
-    if (!form.employee_id) return;
+    if (!form.service_id || !form.appointment_date || !form.employee_id) {
+      setSlots([]);
+      return;
+    }
 
     setLoadingSlots(true);
     salonApi
       .availableSlots(form.employee_id, form.appointment_date, form.service_id)
       .then((res) => setSlots(unwrap(res) ?? []))
-      .catch(() => setSlots([]))
+      .catch((e) => {
+        setSlots([]);
+        toast({
+          title: getApiErrorMessage(e, "Could not load time slots"),
+          variant: "destructive",
+        });
+      })
       .finally(() => setLoadingSlots(false));
-  }, [form.employee_id, form.appointment_date, form.service_id, form.any_staff]);
+  }, [
+    form.employee_id,
+    form.appointment_date,
+    form.service_id,
+    form.staff_mode,
+    toast,
+  ]);
 
   const selectedClientLabel =
     form.customer_id && form.client_name
       ? `${form.client_name}${form.client_phone ? ` · ${form.client_phone}` : ""}`
       : null;
 
+  const patchForm = (patch: Partial<typeof form>) => {
+    const clearsSlot =
+      "employee_id" in patch ||
+      "staff_mode" in patch ||
+      "appointment_date" in patch ||
+      "service_id" in patch;
+    if (clearsSlot) setPreview(null);
+    setForm((f) => ({
+      ...f,
+      ...patch,
+      ...(clearsSlot ? { start_time: "" } : {}),
+    }));
+  };
+
   const createNewClient = async () => {
     if (!form.client_name.trim()) {
       toast({ title: "Enter client name", variant: "destructive" });
       return;
     }
-    const res = await salonApi.createClient({
-      name: form.client_name,
-      phone_number: form.client_phone,
+    await createClientAction.run(async () => {
+      try {
+        const res = await salonApi.createClient({
+          name: form.client_name,
+          phone_number: form.client_phone,
+        });
+        const c = unwrap(res);
+        invalidateSalonClientsCache();
+        setClientsRefreshToken((t) => t + 1);
+        setForm((f) => ({
+          ...f,
+          customer_id: c.id,
+          client_name: c.name ?? f.client_name,
+          client_phone: c.phone_number || f.client_phone,
+        }));
+        toast({ title: "Client created" });
+      } catch (e) {
+        toast({
+          title: getApiErrorMessage(e, "Failed to create client"),
+          variant: "destructive",
+        });
+        throw e;
+      }
     });
-    const c = unwrap(res);
-    invalidateSalonClientsCache();
-    setClientsRefreshToken((t) => t + 1);
-    setForm((f) => ({
-      ...f,
-      customer_id: c.id,
-      client_name: c.name ?? f.client_name,
-      client_phone: c.phone_number || f.client_phone,
-    }));
-    toast({ title: "Client created" });
   };
 
-  const findEarliest = async () => {
-    if (!form.service_id || !form.appointment_date) return;
-    const res = await salonApi.earliestSlot(form.appointment_date, form.service_id);
-    const slot = unwrap(res);
-    if (!slot) {
-      toast({ title: "No slots available", variant: "destructive" });
+  const previewNextSlot = async () => {
+    if (!form.service_id || !form.appointment_date) {
+      toast({ title: "Select service and date first", variant: "destructive" });
       return;
     }
-    setForm((f) => ({
-      ...f,
-      employee_id: slot.employee_id,
-      start_time: slot.start_time,
-      any_staff: false,
-    }));
-    toast({ title: `Slot: ${slot.employee_name} at ${slot.start_time}` });
+    await previewAction.run(async () => {
+      try {
+        const res = await salonApi.earliestSlot(form.appointment_date, form.service_id);
+        const slot = unwrap(res) as {
+          employee_name?: string;
+          start_time?: string;
+        } | null;
+        if (!slot?.start_time) {
+          setPreview(null);
+          toast({
+            title: "No available slots for this date",
+            variant: "destructive",
+          });
+          return;
+        }
+        setPreview({
+          employee_name: slot.employee_name ?? "Staff",
+          start_time: slot.start_time,
+        });
+      } catch (e) {
+        setPreview(null);
+        toast({
+          title: getApiErrorMessage(e, "Could not load next available slot"),
+          variant: "destructive",
+        });
+      }
+    });
   };
 
   const submit = async () => {
@@ -149,56 +219,81 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
       toast({ title: "Select or create a client", variant: "destructive" });
       return;
     }
-    if (!form.service_id || !form.start_time) {
-      toast({ title: "Select service and time slot", variant: "destructive" });
+    if (!form.service_id) {
+      toast({ title: "Select a service", variant: "destructive" });
+      return;
+    }
+    if (!form.appointment_date) {
+      toast({ title: "Select an appointment date", variant: "destructive" });
       return;
     }
 
-    let employeeId = form.employee_id;
-    let startTime = form.start_time;
-
-    if (form.any_staff && !employeeId) {
-      try {
-        const res = await salonApi.earliestSlot(form.appointment_date, form.service_id);
-        const slot = unwrap(res);
-        if (!slot) {
-          toast({ title: "No available slots", variant: "destructive" });
-          return;
-        }
-        employeeId = slot.employee_id;
-        startTime = slot.start_time;
-      } catch (e) {
-        toast({
-          title: getApiErrorMessage(e, "Could not find an available slot"),
-          variant: "destructive",
-        });
+    if (form.staff_mode === "specific") {
+      if (!form.employee_id) {
+        toast({ title: "Select a stylist", variant: "destructive" });
+        return;
+      }
+      if (!form.start_time) {
+        toast({ title: "Select a time slot", variant: "destructive" });
         return;
       }
     }
 
-    if (!employeeId) {
-      toast({ title: "Select staff or use Find earliest", variant: "destructive" });
-      return;
-    }
-
-    const payload = {
-      customer_id: form.customer_id,
-      service_id: form.service_id,
-      employee_id: employeeId,
-      appointment_date: form.appointment_date,
-      start_time: startTime,
-      booking_source: form.booking_source,
-      notes: form.notes.trim() || undefined,
-    };
-
     await submitAction.run(async () => {
       try {
         if (isEdit && initial?.id) {
-          await salonApi.updateAppointment(initial.id, payload);
+          await salonApi.updateAppointment(initial.id, {
+            customer_id: form.customer_id,
+            service_id: form.service_id,
+            employee_id: form.employee_id,
+            appointment_date: form.appointment_date,
+            start_time: form.start_time,
+            booking_source: form.booking_source,
+            notes: form.notes.trim() || undefined,
+          });
           toast({ title: "Appointment updated" });
+        } else if (form.staff_mode === "next_available") {
+          const res = await salonApi.createAppointment({
+            customer_id: form.customer_id,
+            service_id: form.service_id,
+            appointment_date: form.appointment_date,
+            booking_source: form.booking_source,
+            notes: form.notes.trim() || undefined,
+            auto_assign: true,
+          });
+          const booked = unwrap(res) as {
+            employee?: { name?: string };
+            start_time?: string;
+          };
+          toast({
+            title: "Appointment booked",
+            description: booked?.employee?.name
+              ? `${booked.employee.name} at ${booked.start_time}`
+              : undefined,
+          });
+          setForm(defaultAppointmentForm());
+          setPreview(null);
+          setSlots([]);
         } else {
-          await salonApi.createAppointment(payload);
-          toast({ title: "Appointment booked" });
+          const res = await salonApi.createAppointment({
+            customer_id: form.customer_id,
+            service_id: form.service_id,
+            employee_id: form.employee_id,
+            appointment_date: form.appointment_date,
+            start_time: form.start_time,
+            booking_source: form.booking_source,
+            notes: form.notes.trim() || undefined,
+          });
+          const booked = unwrap(res) as {
+            employee?: { name?: string };
+            start_time?: string;
+          };
+          toast({
+            title: "Appointment booked",
+            description: booked?.employee?.name
+              ? `${booked.employee.name} at ${booked.start_time}`
+              : undefined,
+          });
           setForm(defaultAppointmentForm());
           setSlots([]);
         }
@@ -214,7 +309,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
 
   if (bootLoading) {
     return (
-      <div className="flex items-center justify-center py-16 text-gray-500 gap-2">
+      <div className="flex items-center justify-center gap-2 py-16 text-gray-500">
         <LoadingSpinner size="md" />
         Loading form...
       </div>
@@ -232,12 +327,12 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
           <CardDescription>Search existing or add a new client</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 pt-6">
-          {selectedClientLabel && (
+          {selectedClientLabel ? (
             <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               {selectedClientLabel}
             </div>
-          )}
+          ) : null}
           <ClientSearchCombobox
             label="Search by name or phone"
             placeholder="Select or search client..."
@@ -254,7 +349,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
               }))
             }
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="new-name">New client name</Label>
               <Input
@@ -298,14 +393,16 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
             <Clock className="h-5 w-5 text-violet-600" />
             Appointment details
           </CardTitle>
-          <CardDescription>Service, staff, date & time</CardDescription>
+          <CardDescription>Service, staff, date and time</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 pt-6">
           <div className="space-y-2">
             <Label>Service *</Label>
             <Select
               value={form.service_id}
-              onValueChange={(v) => setForm((f) => ({ ...f, service_id: v, start_time: "" }))}
+              onValueChange={(v) =>
+                patchForm({ service_id: v, start_time: "" })
+              }
             >
               <SelectTrigger>
                 <SelectValue placeholder="Select service" />
@@ -313,7 +410,8 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
               <SelectContent>
                 {services.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    {s.name} — Rs {Number(s.price).toLocaleString()} ({s.duration_minutes} min)
+                    {s.name} · Rs {Number(s.price).toLocaleString()} ({s.duration_minutes}{" "}
+                    min)
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -326,20 +424,66 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
               <Button
                 type="button"
                 size="sm"
-                variant={form.any_staff ? "default" : "outline"}
-                className={form.any_staff ? "bg-violet-600 hover:bg-violet-700" : ""}
-                onClick={() => setForm((f) => ({ ...f, any_staff: true, employee_id: "" }))}
+                variant={form.staff_mode === "next_available" ? "default" : "outline"}
+                className={
+                  form.staff_mode === "next_available"
+                    ? "bg-violet-600 hover:bg-violet-700"
+                    : ""
+                }
+                onClick={() =>
+                  patchForm({
+                    staff_mode: "next_available",
+                    employee_id: "",
+                    start_time: "",
+                  })
+                }
               >
-                Any available
+                Next available
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={findEarliest}>
-                Find earliest
+              <Button
+                type="button"
+                size="sm"
+                variant={form.staff_mode === "specific" ? "default" : "outline"}
+                className={
+                  form.staff_mode === "specific" ? "bg-violet-600 hover:bg-violet-700" : ""
+                }
+                onClick={() =>
+                  patchForm({
+                    staff_mode: "specific",
+                    start_time: "",
+                  })
+                }
+              >
+                Specific stylist
               </Button>
             </div>
-            {!form.any_staff && (
+
+            {form.staff_mode === "next_available" ? (
+              <div className="space-y-2 rounded-lg border border-violet-100 bg-violet-50/50 p-3">
+                <p className="text-sm text-slate-600">
+                  The system assigns the earliest open slot across all stylists when you book.
+                </p>
+                <LoadingButton
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={previewNextSlot}
+                  loading={previewAction.loading}
+                  loadingText="Checking..."
+                  disabled={!form.service_id || !form.appointment_date}
+                >
+                  Preview next slot
+                </LoadingButton>
+                {preview ? (
+                  <p className="text-sm font-medium text-violet-800">
+                    Next: {preview.employee_name} at {preview.start_time}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
               <Select
                 value={form.employee_id}
-                onValueChange={(v) => setForm((f) => ({ ...f, employee_id: v, start_time: "" }))}
+                onValueChange={(v) => patchForm({ employee_id: v, start_time: "" })}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select stylist" />
@@ -355,7 +499,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Date *</Label>
               <DatePicker
@@ -363,11 +507,10 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
                   form.appointment_date ? parseISO(form.appointment_date) : undefined
                 }
                 onDateChange={(d) =>
-                  setForm((f) => ({
-                    ...f,
+                  patchForm({
                     appointment_date: d ? format(d, "yyyy-MM-dd") : "",
                     start_time: "",
-                  }))
+                  })
                 }
                 placeholder="Pick appointment date"
               />
@@ -394,11 +537,11 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
             </div>
           </div>
 
-          {!form.any_staff && form.service_id && form.employee_id && (
+          {form.staff_mode === "specific" && form.service_id && form.employee_id ? (
             <div className="space-y-2">
               <Label className="flex items-center gap-2">
                 Time slot *
-                {loadingSlots && <LoadingSpinner size="sm" />}
+                {loadingSlots ? <LoadingSpinner size="sm" /> : null}
               </Label>
               {loadingSlots ? (
                 <p className="text-sm text-gray-500">Loading available slots...</p>
@@ -424,11 +567,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
                 </div>
               )}
             </div>
-          )}
-
-          {form.any_staff && form.start_time && (
-            <Badge variant="secondary">Selected: {form.start_time}</Badge>
-          )}
+          ) : null}
 
           <div className="space-y-2">
             <Label>Notes</Label>
@@ -442,9 +581,9 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
         </CardContent>
       </Card>
 
-      <div className="xl:col-span-2 sticky bottom-0 z-10 -mx-2 border-t bg-white/95 px-2 py-4 backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0">
+      <div className="sticky bottom-0 z-10 -mx-2 border-t bg-white/95 px-2 py-4 backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 xl:col-span-2">
         <LoadingButton
-          className="w-full h-12 text-base bg-violet-600 hover:bg-violet-700 shadow-md sm:max-w-md"
+          className="h-12 w-full bg-violet-600 text-base shadow-md hover:bg-violet-700 sm:max-w-md"
           onClick={submit}
           loading={submitAction.loading}
           loadingText={isEdit ? "Updating..." : "Booking..."}

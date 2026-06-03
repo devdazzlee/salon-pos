@@ -23,7 +23,7 @@ export function SalonPageLayout({
   return (
     <div className={cn("flex min-h-full flex-col", className)}>
       <header className="sticky top-0 z-10 border-b border-slate-200/80 bg-white/95 shadow-sm backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-4 px-4 py-5 sm:px-6 lg:px-8">
+        <div className="flex w-full flex-wrap items-start justify-between gap-4 px-4 py-4 sm:px-5 lg:px-6">
           <div className="flex min-w-0 items-start gap-3">
             {icon && (
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-violet-600 text-white shadow-md shadow-violet-500/25">
@@ -47,7 +47,7 @@ export function SalonPageLayout({
         </div>
       </header>
       <div className="flex-1 bg-gradient-to-b from-slate-50 via-slate-50/50 to-slate-100/80">
-        <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <div className="w-full space-y-5 px-4 py-5 sm:px-5 lg:px-6">
           {children}
         </div>
       </div>

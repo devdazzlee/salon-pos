@@ -111,7 +111,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
             <img src="/logo.jpeg" alt="Ace Studios Salon" className="h-20 w-auto rounded-lg" onError={(e) => { (e.target as HTMLImageElement).src = "/logo.png"; }} />
           </div>
           <CardTitle className="text-2xl font-bold text-gray-900">Ace Studios Salon</CardTitle>
-          <CardDescription>Salon POS — Bookings & Checkout</CardDescription>
+          <CardDescription>Salon POS · Bookings & checkout</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">

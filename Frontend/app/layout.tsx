@@ -19,8 +19,9 @@ export const metadata: Metadata = {
     title: 'Ace Studios Salon',
   },
   icons: {
-    icon: '/icons/icon-192x192.png',
-    apple: '/icons/icon-192x192.png',
+    icon: [{ url: "/logo.jpeg", type: "image/jpeg" }],
+    apple: [{ url: "/logo.jpeg", type: "image/jpeg" }],
+    shortcut: "/logo.jpeg",
   },
   other: {
     'apple-mobile-web-app-capable': 'yes',

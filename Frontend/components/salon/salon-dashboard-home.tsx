@@ -8,7 +8,6 @@ import {
   Calendar,
   DollarSign,
   Clock,
-  Users,
   ChevronRight,
   LayoutDashboard,
   CalendarPlus,
@@ -69,6 +68,23 @@ export function SalonDashboardHome({ onNavigate }: SalonDashboardHomeProps) {
         <PageLoader message="Loading dashboard..." />
       ) : (
         <div className="space-y-6">
+          <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200/80 bg-white p-3 shadow-sm sm:p-4">
+            <Button className={salonBtnPrimary} onClick={() => onNavigate?.("salon-booking")}>
+              <CalendarPlus className="mr-2 h-4 w-4" />
+              New booking
+            </Button>
+            <Button variant="outline" onClick={() => onNavigate?.("salon-appointments")}>
+              <List className="mr-2 h-4 w-4" />
+              All appointments
+            </Button>
+            <Button variant="outline" onClick={() => onNavigate?.("salon-calendar")}>
+              Staff calendar
+            </Button>
+            <Button variant="outline" onClick={() => onNavigate?.("salon-new-sale")}>
+              Record sale
+            </Button>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <SalonStatCard
               label="Scheduled today"
@@ -147,22 +163,6 @@ export function SalonDashboardHome({ onNavigate }: SalonDashboardHomeProps) {
                 )}
               </div>
             </SalonSectionCard>
-          </div>
-
-          <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
-            <Button className={salonBtnPrimary} onClick={() => onNavigate?.("salon-booking")}>
-              New booking
-            </Button>
-            <Button variant="outline" onClick={() => onNavigate?.("salon-appointments")}>
-              <List className="mr-2 h-4 w-4" />
-              All appointments
-            </Button>
-            <Button variant="outline" onClick={() => onNavigate?.("salon-calendar")}>
-              Staff calendar
-            </Button>
-            <Button variant="outline" onClick={() => onNavigate?.("salon-new-sale")}>
-              Record sale
-            </Button>
           </div>
         </div>
       )}

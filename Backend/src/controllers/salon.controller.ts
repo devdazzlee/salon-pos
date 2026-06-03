@@ -142,8 +142,10 @@ export const createAppointment = asyncHandler(async (req: Request, res: Response
     {
       ...req.body,
       booking_source: req.body.booking_source as BookingSource,
+      auto_assign: Boolean(req.body.auto_assign),
     },
-    req.user?.id
+    req.user?.id,
+    req.user?.branch_id
   );
   new ApiResponse(data, 'Appointment booked', 201).send(res);
 });

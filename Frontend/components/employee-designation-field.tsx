@@ -126,7 +126,7 @@ export function EmployeeDesignationField({
       </Select>
       {!compact && designations.length === 0 && !loading && (
         <p className="text-xs text-muted-foreground">
-          No designations yet — leave empty to use &quot;General&quot;, or add one below.
+          No designations yet. Leave empty to use &quot;General&quot;, or add one below.
         </p>
       )}
 

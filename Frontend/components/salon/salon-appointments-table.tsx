@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { LoadingButton } from "@/components/ui/loading-button";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -48,6 +48,7 @@ import {
   type AppointmentStatus,
 } from "@/lib/salon-api";
 import { SalonAppointmentForm } from "./salon-appointment-form";
+import { SalonFilterBar, SalonTableWrap } from "./salon-ui";
 import { PageLoader } from "@/components/ui/page-loader";
 import { MoreHorizontal, Pencil, XCircle, Play, UserX } from "lucide-react";
 
@@ -122,45 +123,55 @@ export function SalonAppointmentsTable() {
 
   return (
     <div className="space-y-4">
-      <Card className="shadow-sm">
-        <CardContent className="flex flex-wrap gap-4 p-4">
-          <div className="space-y-1.5">
-            <Label>Filter by date</Label>
-            <DatePicker
-              className="w-44"
-              date={filterDate ? parseISO(filterDate) : undefined}
-              onDateChange={(d) =>
-                setFilterDate(d ? format(d, "yyyy-MM-dd") : "")
-              }
-              placeholder="Filter date"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Status</Label>
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                {(Object.keys(STATUS_LABELS) as AppointmentStatus[]).map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {STATUS_LABELS[s]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-end">
-            <Button variant="outline" size="sm" onClick={() => { setFilterDate(""); setFilterStatus("all"); }}>
+      <Card className="overflow-hidden shadow-sm">
+        <SalonFilterBar className="!block !py-4">
+          <div className="grid w-full grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(200px,1fr)_180px_auto]">
+            <div className="space-y-1.5">
+              <Label>Filter by date</Label>
+              <DatePicker
+                date={filterDate ? parseISO(filterDate) : undefined}
+                onDateChange={(d) =>
+                  setFilterDate(d ? format(d, "yyyy-MM-dd") : "")
+                }
+                placeholder="Filter date"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <Select value={filterStatus} onValueChange={setFilterStatus}>
+                <SelectTrigger className="h-10 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  {(Object.keys(STATUS_LABELS) as AppointmentStatus[]).map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {STATUS_LABELS[s]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 w-full sm:w-auto"
+              onClick={() => {
+                setFilterDate("");
+                setFilterStatus("all");
+              }}
+            >
               Clear filters
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </SalonFilterBar>
 
-      <Card className={cn("shadow-sm overflow-hidden", loading && appointments.length > 0 && "opacity-60 pointer-events-none")}>
-        <div className="overflow-x-auto">
+        <div
+          className={cn(
+            loading && appointments.length > 0 && "pointer-events-none opacity-60"
+          )}
+        >
+          <SalonTableWrap>
           <Table>
             <TableHeader>
               <TableRow className="bg-gray-50">
@@ -187,9 +198,9 @@ export function SalonAppointmentsTable() {
                     <TableCell>
                       {a.start_time} – {a.end_time}
                     </TableCell>
-                    <TableCell>{a.customer?.name ?? "—"}</TableCell>
-                    <TableCell>{a.service?.name ?? "—"}</TableCell>
-                    <TableCell>{a.employee?.name ?? "—"}</TableCell>
+                    <TableCell>{a.customer?.name ?? "-"}</TableCell>
+                    <TableCell>{a.service?.name ?? "-"}</TableCell>
+                    <TableCell>{a.employee?.name ?? "-"}</TableCell>
                     <TableCell>
                       <Badge className={STATUS_COLORS[a.status as AppointmentStatus]}>
                         {STATUS_LABELS[a.status as AppointmentStatus]}
@@ -239,6 +250,7 @@ export function SalonAppointmentsTable() {
               )}
             </TableBody>
           </Table>
+          </SalonTableWrap>
         </div>
       </Card>
 

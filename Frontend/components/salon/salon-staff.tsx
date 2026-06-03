@@ -126,7 +126,7 @@ export function SalonStaff() {
   const designationName = (s: StaffMember) =>
     s.employee_type?.name ||
     designations.find((d) => d.id === s.employee_type_id)?.name ||
-    "—";
+    "-";
 
   const openCreate = () => {
     setEditing(null);
@@ -198,7 +198,7 @@ export function SalonStaff() {
   };
 
   const formatJoinDate = (d?: string | Date | null) => {
-    if (!d) return "—";
+    if (!d) return "-";
     try {
       return new Date(d).toLocaleDateString(undefined, {
         month: "short",
@@ -206,7 +206,7 @@ export function SalonStaff() {
         year: "numeric",
       });
     } catch {
-      return "—";
+      return "-";
     }
   };
 
@@ -273,8 +273,8 @@ export function SalonStaff() {
                   {filteredStaff.map((s) => (
                     <TableRow key={s.id}>
                       <TableCell className="font-medium">{s.name}</TableCell>
-                      <TableCell>{s.email || "—"}</TableCell>
-                      <TableCell>{s.phone_number || "—"}</TableCell>
+                      <TableCell>{s.email || "-"}</TableCell>
+                      <TableCell>{s.phone_number || "-"}</TableCell>
                       <TableCell>{designationName(s)}</TableCell>
                       <TableCell>{formatJoinDate(s.join_date)}</TableCell>
                       <TableCell className="text-right space-x-1">

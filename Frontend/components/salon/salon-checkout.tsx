@@ -77,11 +77,20 @@ export function SalonCheckout() {
   }, [total, paymentMethod]);
 
   const startService = async (id: string) => {
+    if (startingId) return;
     setStartingId(id);
     try {
       await salonApi.updateStatus(id, "IN_PROGRESS");
       toast({ title: "Service in progress" });
       await load();
+      setSelected((prev) =>
+        prev?.id === id ? { ...prev, status: "IN_PROGRESS" } : prev
+      );
+    } catch (e) {
+      toast({
+        title: getApiErrorMessage(e, "Failed to start service"),
+        variant: "destructive",
+      });
     } finally {
       setStartingId(null);
     }
@@ -99,7 +108,7 @@ export function SalonCheckout() {
           cash_amount: cashAmount,
           card_amount: cardAmount,
         });
-        toast({ title: "Checkout complete — receipt ready" });
+        toast({ title: "Checkout complete. Receipt is ready." });
         setSelected(null);
         setDiscountValue("");
         setTip("");
@@ -145,11 +154,11 @@ export function SalonCheckout() {
       {loading && appointments.length === 0 ? (
         <PageLoader message="Loading checkouts..." />
       ) : (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div>
-          <h2 className="text-lg font-semibold mb-4 text-gray-800">Pending today</h2>
-          <div className="space-y-3">
-          {appointments.map((a) => (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div>
+            <h2 className="mb-4 text-lg font-semibold text-gray-800">Pending today</h2>
+            <div className="space-y-3">
+              {appointments.map((a) => (
             <Card
               key={a.id}
               className={`cursor-pointer ${selected?.id === a.id ? "ring-2 ring-violet-500" : ""}`}
@@ -167,30 +176,33 @@ export function SalonCheckout() {
                     {STATUS_LABELS[a.status as AppointmentStatus]}
                   </Badge>
                   {a.status === "SCHEDULED" && (
-                    <Button
+                    <LoadingButton
                       size="sm"
+                      loading={startingId === a.id}
+                      loadingText="Starting..."
+                      disabled={!!startingId && startingId !== a.id}
                       onClick={(e) => {
                         e.stopPropagation();
-                        startService(a.id);
+                        void startService(a.id);
                       }}
                     >
                       Start
-                    </Button>
+                    </LoadingButton>
                   )}
                 </div>
               </CardContent>
             </Card>
-          ))}
-          {appointments.length === 0 && (
-            <p className="text-gray-500">No pending checkouts for today.</p>
-          )}
-        </div>
-      </div>
+              ))}
+              {appointments.length === 0 ? (
+                <p className="text-gray-500">No pending checkouts for today.</p>
+              ) : null}
+            </div>
+          </div>
 
-      {selected && (
-        <Card>
+          {selected ? (
+            <Card>
           <CardHeader>
-            <CardTitle>Bill — {selected.customer?.name}</CardTitle>
+            <CardTitle>Bill: {selected.customer?.name}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="text-sm space-y-1">
@@ -289,9 +301,9 @@ export function SalonCheckout() {
               </Button>
             </div>
           </CardContent>
-        </Card>
-      )}
-      </div>
+            </Card>
+          ) : null}
+        </div>
       )}
     </SalonPageLayout>
   );

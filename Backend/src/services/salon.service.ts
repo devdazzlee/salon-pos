@@ -15,6 +15,8 @@ import {
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN', 'RECEPTIONIST', 'BRANCH_MANAGER'];
 const ACTIVE_STATUSES: AppointmentStatus[] = ['SCHEDULED', 'IN_PROGRESS'];
+/** Occupies calendar + unique (employee, date, start_time) — must match DB constraint logic */
+const SLOT_OCCUPYING_STATUSES: AppointmentStatus[] = ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED'];
 
 export class SalonService {
   async listServices(activeOnly = true) {
@@ -169,7 +171,7 @@ export class SalonService {
         where: {
           employee_id: employeeId,
           appointment_date: date,
-          status: { in: ACTIVE_STATUSES },
+          status: { in: SLOT_OCCUPYING_STATUSES },
           ...(excludeAppointmentId ? { NOT: { id: excludeAppointmentId } } : {}),
         },
       }),
@@ -217,48 +219,57 @@ export class SalonService {
     return best;
   }
 
-  async createAppointment(
+  private appointmentInclude() {
+    return {
+      customer: true,
+      service: true,
+      employee: { select: { id: true, name: true } },
+    } as const;
+  }
+
+  private async assertSlotFree(
+    employeeId: string,
+    date: Date,
+    start_time: string,
+    durationMinutes: number
+  ) {
+    const end_time = addMinutesToTime(start_time, durationMinutes);
+    const busy = await this.getBusyRanges(employeeId, date);
+    if (busy.some((b) => timesOverlap(start_time, end_time, b.start, b.end))) {
+      throw new AppError(409, 'This time slot is no longer available');
+    }
+    return end_time;
+  }
+
+  private async persistAppointment(
     data: {
       customer_id: string;
       service_id: string;
       employee_id: string;
-      appointment_date: string;
+      appointment_date: Date;
       start_time: string;
+      end_time: string;
+      duration_minutes: number;
       booking_source?: BookingSource;
       notes?: string;
     },
     createdBy?: string
   ) {
-    const service = await prisma.salonService.findUnique({ where: { id: data.service_id } });
-    if (!service) throw new AppError(404, 'Service not found');
-
-    const date = startOfDay(data.appointment_date);
-    const end_time = addMinutesToTime(data.start_time, service.duration_minutes);
-
-    const busy = await this.getBusyRanges(data.employee_id, date);
-    if (busy.some((b) => timesOverlap(data.start_time, end_time, b.start, b.end))) {
-      throw new AppError(409, 'This time slot is no longer available');
-    }
-
     try {
       return await prisma.appointment.create({
         data: {
           customer_id: data.customer_id,
           service_id: data.service_id,
           employee_id: data.employee_id,
-          appointment_date: date,
+          appointment_date: data.appointment_date,
           start_time: data.start_time,
-          end_time,
-          duration_minutes: service.duration_minutes,
+          end_time: data.end_time,
+          duration_minutes: data.duration_minutes,
           booking_source: data.booking_source ?? 'WALK_IN',
           notes: data.notes,
           created_by: createdBy,
         },
-        include: {
-          customer: true,
-          service: true,
-          employee: { select: { id: true, name: true } },
-        },
+        include: this.appointmentInclude(),
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -266,6 +277,140 @@ export class SalonService {
       }
       throw e;
     }
+  }
+
+  /** Atomically pick the earliest free slot across staff and book (no race with separate GET + POST). */
+  async createAppointmentWithNextAvailable(
+    data: {
+      customer_id: string;
+      service_id: string;
+      appointment_date: string;
+      booking_source?: BookingSource;
+      notes?: string;
+    },
+    branchId?: string,
+    createdBy?: string
+  ) {
+    const service = await prisma.salonService.findUnique({ where: { id: data.service_id } });
+    if (!service) throw new AppError(404, 'Service not found');
+
+    const date = startOfDay(data.appointment_date);
+    const staff = await this.listStaff(branchId);
+
+    const candidates: {
+      employee_id: string;
+      start_time: string;
+      end_time: string;
+    }[] = [];
+
+    for (const emp of staff) {
+      const slots = await this.getAvailableSlots(emp.id, data.appointment_date, data.service_id);
+      for (const slot of slots) {
+        candidates.push({
+          employee_id: emp.id,
+          start_time: slot.start_time,
+          end_time: slot.end_time,
+        });
+      }
+    }
+
+    candidates.sort((a, b) => a.start_time.localeCompare(b.start_time));
+
+    if (!candidates.length) {
+      throw new AppError(409, 'No available slots for this date');
+    }
+
+    let lastError: unknown;
+    for (const pick of candidates) {
+      try {
+        await this.assertSlotFree(
+          pick.employee_id,
+          date,
+          pick.start_time,
+          service.duration_minutes
+        );
+        return await this.persistAppointment(
+          {
+            customer_id: data.customer_id,
+            service_id: data.service_id,
+            employee_id: pick.employee_id,
+            appointment_date: date,
+            start_time: pick.start_time,
+            end_time: pick.end_time,
+            duration_minutes: service.duration_minutes,
+            booking_source: data.booking_source,
+            notes: data.notes,
+          },
+          createdBy
+        );
+      } catch (e) {
+        lastError = e;
+        if (e instanceof AppError && e.statusCode === 409) continue;
+        throw e;
+      }
+    }
+
+    if (lastError instanceof AppError) throw lastError;
+    throw new AppError(409, 'No available slots for this date');
+  }
+
+  async createAppointment(
+    data: {
+      customer_id: string;
+      service_id: string;
+      employee_id?: string;
+      appointment_date: string;
+      start_time?: string;
+      booking_source?: BookingSource;
+      notes?: string;
+      auto_assign?: boolean;
+    },
+    createdBy?: string,
+    branchId?: string
+  ) {
+    if (data.auto_assign) {
+      return this.createAppointmentWithNextAvailable(
+        {
+          customer_id: data.customer_id,
+          service_id: data.service_id,
+          appointment_date: data.appointment_date,
+          booking_source: data.booking_source,
+          notes: data.notes,
+        },
+        branchId,
+        createdBy
+      );
+    }
+
+    if (!data.employee_id || !data.start_time) {
+      throw new AppError(400, 'employee_id and start_time are required');
+    }
+
+    const service = await prisma.salonService.findUnique({ where: { id: data.service_id } });
+    if (!service) throw new AppError(404, 'Service not found');
+
+    const date = startOfDay(data.appointment_date);
+    const end_time = await this.assertSlotFree(
+      data.employee_id,
+      date,
+      data.start_time,
+      service.duration_minutes
+    );
+
+    return this.persistAppointment(
+      {
+        customer_id: data.customer_id,
+        service_id: data.service_id,
+        employee_id: data.employee_id,
+        appointment_date: date,
+        start_time: data.start_time,
+        end_time,
+        duration_minutes: service.duration_minutes,
+        booking_source: data.booking_source,
+        notes: data.notes,
+      },
+      createdBy
+    );
   }
 
   async listAppointments(filters: {

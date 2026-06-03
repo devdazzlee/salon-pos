@@ -1,8 +1,8 @@
 // For Development (local backend)
-export const API_BASE = "http://localhost:9000/api/v1";
+// export const API_BASE = "http://localhost:9000/api/v1";
 
 // For Production
-// export const API_BASE = "https://your-ace-studios-salon-api.vercel.app/api/v1";
+export const API_BASE = "https://salon-pos-tau.vercel.app/api/v1";
 
 // Print API URL - Separate endpoint for printer operations
 // Tries local print server first (localhost:3001), then falls back to backend

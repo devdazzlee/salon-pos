@@ -56,6 +56,7 @@ app.use(cors({
     if (!origin) return callback(null, true);
     
     const allowedOrigins = [
+      'https://salon-pos-3mj6.vercel.app',
       'https://pos.manpasandstore.com',
       'https://manpasand-pos-t623.vercel.app',
       'https://manpasand-pos-beta.vercel.app',
