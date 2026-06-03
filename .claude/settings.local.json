@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e ' *)",
+      "Bash(npx prisma *)",
+      "Bash(xargs sed *)",
+      "Bash(npx tsc *)",
+      "Bash(npx ts-node -e ' *)",
+      "Bash(npx ts-node *)",
+      "Bash(grep -nE \"^      \\\\{$|id: \\\\\"[a-z-]+\\\\\"|options: \\\\{|howTo: \\\\{|whatIs: \\\\{|example: \\\\{\" \"c:/Users/Lenovo/Documents/Manpasand-Pos-/Frontend/components/documentation.tsx\")"
+    ]
+  }
+}
