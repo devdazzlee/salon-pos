@@ -9,6 +9,7 @@ import {
   normalizeUserRole,
   type UserRole,
 } from "@/lib/role-utils";
+import { SalonBrandMark } from "@/components/salon/salon-brand-mark";
 import {
   LayoutDashboard,
   Calendar,
@@ -16,7 +17,6 @@ import {
   List,
   Users,
   Scissors,
-  CreditCard,
   UserCheck,
   LogOut,
   BarChart3,
@@ -96,12 +96,6 @@ const menuSections: SidebarMenuSection[] = [
         id: "salon-calendar",
         label: "Staff Calendar",
         icon: Calendar,
-        roles: ADMIN_ROLES,
-      },
-      {
-        id: "salon-checkout",
-        label: "Checkout & Billing",
-        icon: CreditCard,
         roles: ADMIN_ROLES,
       },
     ],
@@ -293,14 +287,9 @@ export function Sidebar({
           </Button>
         </div>
 
-        <div className="border-b border-gray-200 p-6">
-          <div className="flex items-center space-x-3">
-            <img src="/logo.jpeg" alt="Ace Studios Salon" className="h-10 w-auto rounded" onError={(e) => { (e.target as HTMLImageElement).src = "/logo.png"; }} />
-            <div>
-              <h1 className="text-lg font-bold text-gray-900 leading-tight">Ace Studios Salon</h1>
-              <p className="text-sm text-gray-500">Salon POS</p>
-            </div>
-          </div>
+        <div className="border-b border-gray-200 px-5 py-5">
+          <SalonBrandMark layout="stacked" size="sm" className="items-start gap-2.5" />
+          <p className="mt-2 text-sm text-gray-500">Salon POS</p>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-4">

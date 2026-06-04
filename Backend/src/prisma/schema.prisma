@@ -989,22 +989,39 @@ enum SalonPaymentMethod {
 }
 
 model SalonService {
-  id               String        @id @default(uuid())
-  name             String
-  price            Decimal
-  duration_minutes Int           @default(30)
-  commission_rate  Decimal       @default(0)
-  is_active        Boolean       @default(true)
-  appointments     Appointment[]
-  salon_sales      SalonSale[]
-  created_at       DateTime      @default(now())
-  updated_at       DateTime      @default(now()) @updatedAt
+  id                   String               @id @default(uuid())
+  name                 String
+  price                Decimal
+  duration_minutes     Int                  @default(30)
+  commission_rate      Decimal              @default(0)
+  is_active            Boolean              @default(true)
+  appointments         Appointment[]
+  appointment_services AppointmentService[]
+  salon_sales          SalonSale[]
+  created_at           DateTime             @default(now())
+  updated_at           DateTime             @default(now()) @updatedAt
 
   @@index([is_active])
 }
 
+model AppointmentService {
+  id               String       @id @default(uuid())
+  appointment_id   String
+  appointment      Appointment  @relation(fields: [appointment_id], references: [id], onDelete: Cascade)
+  service_id       String
+  service          SalonService @relation(fields: [service_id], references: [id])
+  sort_order       Int          @default(0)
+  duration_minutes Int
+  price            Decimal
+  created_at       DateTime     @default(now())
+
+  @@index([appointment_id])
+  @@index([service_id])
+}
+
 model SalonSale {
   id              String             @id @default(uuid())
+  sale_group_id   String?
   customer_id     String
   customer        Customer           @relation(fields: [customer_id], references: [id])
   service_id      String
@@ -1024,6 +1041,7 @@ model SalonSale {
 
   @@index([customer_id])
   @@index([service_id])
+  @@index([sale_group_id])
   @@index([employee_id])
   @@index([sale_date])
   @@index([created_at])
@@ -1056,6 +1074,7 @@ model Appointment {
   paid_at            DateTime?
   created_by         String?
   user               User?              @relation(fields: [created_by], references: [id])
+  appointment_services AppointmentService[]
   created_at         DateTime           @default(now())
   updated_at         DateTime           @default(now()) @updatedAt
 

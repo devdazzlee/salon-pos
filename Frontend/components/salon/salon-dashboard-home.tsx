@@ -20,8 +20,10 @@ import {
   unwrap,
   type AppointmentStatus,
 } from "@/lib/salon-api";
+import { formatAppointmentServices } from "@/lib/appointment-display";
 import { SalonPageLayout } from "./salon-page-layout";
 import { SalonStatCard, SalonSectionCard, salonBtnPrimary } from "./salon-ui";
+import { SalonAppointmentQuickActions } from "./salon-appointment-quick-actions";
 
 interface SalonDashboardHomeProps {
   onNavigate?: (tab: string) => void;
@@ -48,9 +50,9 @@ export function SalonDashboardHome({ onNavigate }: SalonDashboardHomeProps) {
   }, []);
 
   const appointments = data?.todayAppointments ?? [];
-  const pending = data?.pendingCheckouts ?? [];
   const revenue = data?.todayRevenue ?? 0;
   const counts = data?.counts ?? {};
+  const needsAction = (counts.scheduled ?? 0) + (counts.inProgress ?? 0);
 
   return (
     <SalonPageLayout
@@ -125,19 +127,28 @@ export function SalonDashboardHome({ onNavigate }: SalonDashboardHomeProps) {
                   appointments.map((a: any) => (
                     <div
                       key={a.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/50 p-3 transition-colors hover:bg-violet-50/40"
+                      className="flex flex-col gap-2 rounded-lg border border-slate-100 bg-slate-50/50 p-3 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-900">
-                          {a.customer?.name ?? "Client"}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate font-medium text-slate-900">
+                            {a.customer?.name ?? "Client"}
+                          </p>
+                          <Badge
+                            className={STATUS_COLORS[a.status as AppointmentStatus]}
+                          >
+                            {STATUS_LABELS[a.status as AppointmentStatus]}
+                          </Badge>
+                        </div>
+                        <p className="mt-0.5 truncate text-sm text-slate-500">
+                          {a.start_time} · {formatAppointmentServices(a)} · {a.employee?.name}
                         </p>
-                        <p className="truncate text-sm text-slate-500">
-                          {a.start_time} · {a.service?.name} · {a.employee?.name}
-                        </p>
+                        <SalonAppointmentQuickActions
+                          appointment={a}
+                          onUpdated={load}
+                          className="mt-2"
+                        />
                       </div>
-                      <Badge className={STATUS_COLORS[a.status as AppointmentStatus]}>
-                        {STATUS_LABELS[a.status as AppointmentStatus]}
-                      </Badge>
                     </div>
                   ))
                 )}

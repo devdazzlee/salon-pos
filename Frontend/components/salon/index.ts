@@ -13,7 +13,6 @@ export { SalonAppointments } from "./salon-appointments";
 export { SalonAppointmentForm } from "./salon-appointment-form";
 export { SalonAppointmentsTable } from "./salon-appointments-table";
 export { SalonCalendar } from "./salon-calendar";
-export { SalonCheckout } from "./salon-checkout";
 export { SalonServices } from "./salon-services";
 export { SalonClients } from "./salon-clients";
 export { SalonStaff } from "./salon-staff";

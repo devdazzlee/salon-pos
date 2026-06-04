@@ -68,25 +68,47 @@ export const salonApi = {
 
   deleteClient: (id: string) => apiClient.delete(`/salon/clients/${id}`),
 
-  availableSlots: (employee_id: string, date: string, service_id: string) =>
-    apiClient.get("/salon/slots", { params: { employee_id, date, service_id } }),
+  availableSlots: (employee_id: string, date: string, service_ids: string[]) => {
+    const ids = service_ids.filter(Boolean);
+    return apiClient.get("/salon/slots", {
+      params: {
+        employee_id,
+        date,
+        service_id: ids[0],
+        service_ids: ids.join(","),
+      },
+    });
+  },
 
-  earliestSlot: (date: string, service_id: string) =>
-    apiClient.get("/salon/slots/earliest", { params: { date, service_id } }),
+  earliestSlot: (date: string, service_ids: string[]) => {
+    const ids = service_ids.filter(Boolean);
+    return apiClient.get("/salon/slots/earliest", {
+      params: {
+        date,
+        service_id: ids[0],
+        service_ids: ids.join(","),
+      },
+    });
+  },
 
   appointments: (params?: Record<string, string>) =>
     apiClient.get("/salon/appointments", { params }),
 
   createAppointment: (data: {
     customer_id: string;
-    service_id: string;
+    service_id?: string;
+    service_ids?: string[];
     appointment_date: string;
     booking_source?: BookingSource;
     notes?: string;
     auto_assign?: boolean;
     employee_id?: string;
     start_time?: string;
-  }) => apiClient.post("/salon/appointments", data),
+  }) =>
+    apiClient.post("/salon/appointments", {
+      ...data,
+      service_id: data.service_id ?? data.service_ids?.[0],
+    }),
 
   updateAppointment: (id: string, data: Record<string, unknown>) =>
     apiClient.put(`/salon/appointments/${id}`, data),
@@ -105,8 +127,19 @@ export const salonApi = {
   blockSlot: (data: Record<string, unknown>) =>
     apiClient.post("/salon/blocks", data),
 
-  createSale: (data: Record<string, unknown>) =>
-    apiClient.post("/salon/sales", data),
+  createSale: (data: {
+    customer_id: string;
+    service_id?: string;
+    items?: { service_id: string; amount: number }[];
+    employee_id?: string;
+    amount?: number;
+    tip_amount?: number;
+    payment_method: string;
+    cash_amount?: number;
+    card_amount?: number;
+    notes?: string;
+    sale_date?: string;
+  }) => apiClient.post("/salon/sales", data),
 
   listSales: (params?: Record<string, string>) =>
     apiClient.get("/salon/sales", { params }),

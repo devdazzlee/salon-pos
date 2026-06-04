@@ -113,8 +113,28 @@ html {
   .salon-data-table tbody tr:last-child td {
     border-bottom: none;
   }
+  .salon-data-table tbody tr {
+    transition: background-color 0.12s ease;
+  }
   .salon-data-table tbody tr:hover {
-    background: rgb(245 243 255 / 0.5);
+    background: rgb(248 250 252);
+  }
+  .salon-data-table tbody tr[data-selected="true"] {
+    background: rgb(241 245 249);
+  }
+  .salon-data-table th:first-child,
+  .salon-data-table td:first-child {
+    padding-left: 1.25rem;
+  }
+  .salon-data-table th:last-child,
+  .salon-data-table td:last-child {
+    padding-right: 1.25rem;
+  }
+  .salon-appointments-table {
+    table-layout: fixed;
+  }
+  .salon-appointments-table td {
+    vertical-align: top;
   }
 }
 

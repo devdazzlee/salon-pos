@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { AppError } from '../utils/apiError';
 import { prisma } from '../prisma/client';
+import { normalizeServiceIds } from '../utils/salon-service-ids';
 
 const salon = new SalonService();
 
@@ -96,24 +97,34 @@ export const updateSalonClient = asyncHandler(async (req: Request, res: Response
 });
 
 export const getAvailableSlots = asyncHandler(async (req: Request, res: Response) => {
-  const { employee_id, date, service_id } = req.query;
-  if (!employee_id || !date || !service_id) {
-    throw new AppError(400, 'employee_id, date, and service_id are required');
+  const { employee_id, date } = req.query;
+  const serviceIds = normalizeServiceIds({
+    service_id: req.query.service_id as string | undefined,
+    service_ids: req.query.service_ids as string | string[] | undefined,
+  });
+  if (!employee_id || !date || !serviceIds.length) {
+    throw new AppError(400, 'employee_id, date, and at least one service are required');
   }
   const data = await salon.getAvailableSlots(
     employee_id as string,
     date as string,
-    service_id as string
+    serviceIds
   );
   new ApiResponse(data, 'Available slots', 200).send(res);
 });
 
 export const getEarliestSlot = asyncHandler(async (req: Request, res: Response) => {
-  const { date, service_id } = req.query;
-  if (!date || !service_id) throw new AppError(400, 'date and service_id are required');
+  const { date } = req.query;
+  const serviceIds = normalizeServiceIds({
+    service_id: req.query.service_id as string | undefined,
+    service_ids: req.query.service_ids as string | string[] | undefined,
+  });
+  if (!date || !serviceIds.length) {
+    throw new AppError(400, 'date and at least one service are required');
+  }
   const data = await salon.getEarliestSlotAcrossStaff(
     date as string,
-    service_id as string,
+    serviceIds,
     req.user?.branch_id
   );
   new ApiResponse(data, 'Earliest slot', 200).send(res);
@@ -133,6 +144,7 @@ export const listAppointments = asyncHandler(async (req: Request, res: Response)
     status: req.query.status as AppointmentStatus,
     from: req.query.from as string,
     to: req.query.to as string,
+    before: req.query.before as string,
   });
   new ApiResponse(data, 'Appointments', 200).send(res);
 });

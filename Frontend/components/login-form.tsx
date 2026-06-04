@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useToast } from "@/hooks/use-toast"
 import { Store, Eye, EyeOff } from "lucide-react"
 import { loginRequest } from "@/lib/api"
 import { Checkbox } from "@/components/ui/checkbox"
+import { SalonBrandMark } from "@/components/salon/salon-brand-mark"
 
 interface LoginResponse {
   success: boolean
@@ -104,14 +105,15 @@ export function LoginForm({ onLogin }: LoginFormProps) {
 
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-violet-50 to-purple-100 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
       <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <div className="flex justify-center mb-4">
-            <img src="/logo.jpeg" alt="Ace Studios Salon" className="h-20 w-auto rounded-lg" onError={(e) => { (e.target as HTMLImageElement).src = "/logo.png"; }} />
-          </div>
-          <CardTitle className="text-2xl font-bold text-gray-900">Ace Studios Salon</CardTitle>
-          <CardDescription>Salon POS · Bookings & checkout</CardDescription>
+        <CardHeader className="space-y-4 text-center">
+          <SalonBrandMark
+            size="lg"
+            titleClassName="text-xl font-semibold text-slate-900"
+            className="mx-auto gap-5"
+          />
+          <CardDescription className="pt-0">Salon POS · Bookings & sales</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">

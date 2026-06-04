@@ -19,6 +19,15 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { salonApi, STATUS_COLORS, STATUS_LABELS, unwrap, type AppointmentStatus } from "@/lib/salon-api";
+import {
+  appointmentServicesSubtotal,
+  formatAppointmentServices,
+} from "@/lib/appointment-display";
+import type { SalonInvoiceAppointment } from "@/lib/salon-invoice";
+import {
+  SalonBookingInvoiceDialog,
+  type SalonInvoicePayment,
+} from "./salon-booking-invoice-dialog";
 import { SalonPageLayout } from "./salon-page-layout";
 import { CreditCard } from "lucide-react";
 
@@ -34,6 +43,9 @@ export function SalonCheckout() {
   const [cardAmount, setCardAmount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [startingId, setStartingId] = useState<string | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptAppt, setReceiptAppt] = useState<SalonInvoiceAppointment | null>(null);
+  const [receiptPayment, setReceiptPayment] = useState<SalonInvoicePayment | null>(null);
   const checkoutAction = useAsyncAction();
 
   const today = new Date().toISOString().slice(0, 10);
@@ -57,7 +69,7 @@ export function SalonCheckout() {
     load();
   }, []);
 
-  const subtotal = selected ? Number(selected.service?.price ?? 0) : 0;
+  const subtotal = selected ? appointmentServicesSubtotal(selected) : 0;
   const discountNum = Number(discountValue) || 0;
   const tipNum = Number(tip) || 0;
   const discount =
@@ -100,7 +112,7 @@ export function SalonCheckout() {
     if (!selected) return;
     await checkoutAction.run(async () => {
       try {
-        await salonApi.checkout(selected.id, {
+        const res = await salonApi.checkout(selected.id, {
           discount_amount: discountType === "flat" ? discountNum : 0,
           discount_percent: discountType === "percent" ? discountNum : 0,
           tip_amount: tipNum,
@@ -108,7 +120,17 @@ export function SalonCheckout() {
           cash_amount: cashAmount,
           card_amount: cardAmount,
         });
-        toast({ title: "Checkout complete. Receipt is ready." });
+        const paid = unwrap(res) as SalonInvoiceAppointment;
+        setReceiptAppt(paid);
+        setReceiptPayment({
+          subtotal,
+          discount,
+          tip: tipNum,
+          total,
+          method: paymentMethod,
+        });
+        setReceiptOpen(true);
+        toast({ title: "Payment recorded" });
         setSelected(null);
         setDiscountValue("");
         setTip("");
@@ -122,27 +144,17 @@ export function SalonCheckout() {
     });
   };
 
-  const printReceipt = () => {
+  const openReceiptPreview = () => {
     if (!selected) return;
-    const w = window.open("", "_blank");
-    if (!w) return;
-    w.document.write(`
-      <html><body style="font-family:sans-serif;padding:24px">
-        <h2>Ace Studios Salon</h2>
-        <p>Receipt</p>
-        <hr/>
-        <p><b>Client:</b> ${selected.customer?.name}</p>
-        <p><b>Service:</b> ${selected.service?.name}</p>
-        <p><b>Staff:</b> ${selected.employee?.name}</p>
-        <p><b>Subtotal:</b> Rs ${subtotal.toLocaleString()}</p>
-        <p><b>Discount:</b> Rs ${discount.toLocaleString()}</p>
-        <p><b>Tip:</b> Rs ${tipNum.toLocaleString()}</p>
-        <p><b>Total:</b> Rs ${total.toLocaleString()}</p>
-        <p><b>Payment:</b> ${paymentMethod}</p>
-        <script>window.print();</script>
-      </body></html>
-    `);
-    w.document.close();
+    setReceiptAppt(selected);
+    setReceiptPayment({
+      subtotal,
+      discount,
+      tip: tipNum,
+      total,
+      method: paymentMethod,
+    });
+    setReceiptOpen(true);
   };
 
   return (
@@ -168,7 +180,7 @@ export function SalonCheckout() {
                 <div>
                   <p className="font-medium">{a.customer?.name}</p>
                   <p className="text-sm text-gray-500">
-                    {a.service?.name} · {a.employee?.name} · {a.start_time}
+                    {formatAppointmentServices(a)} · {a.employee?.name} · {a.start_time}
                   </p>
                 </div>
                 <div className="flex gap-2 items-center">
@@ -206,7 +218,7 @@ export function SalonCheckout() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="text-sm space-y-1">
-              <p>Service: {selected.service?.name}</p>
+              <p>Services: {formatAppointmentServices(selected)}</p>
               <p>Price: Rs {subtotal.toLocaleString()}</p>
               <p>Staff: {selected.employee?.name}</p>
             </div>
@@ -296,8 +308,8 @@ export function SalonCheckout() {
               >
                 Confirm Payment
               </LoadingButton>
-              <Button variant="outline" onClick={printReceipt}>
-                Print Receipt
+              <Button variant="outline" onClick={openReceiptPreview}>
+                Preview receipt
               </Button>
             </div>
           </CardContent>
@@ -305,6 +317,19 @@ export function SalonCheckout() {
           ) : null}
         </div>
       )}
+      <SalonBookingInvoiceDialog
+        open={receiptOpen}
+        onOpenChange={(open) => {
+          setReceiptOpen(open);
+          if (!open) {
+            setReceiptAppt(null);
+            setReceiptPayment(null);
+          }
+        }}
+        appointment={receiptAppt}
+        variant="receipt"
+        payment={receiptPayment ?? undefined}
+      />
     </SalonPageLayout>
   );
 }

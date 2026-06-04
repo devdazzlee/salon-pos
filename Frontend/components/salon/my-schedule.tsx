@@ -15,6 +15,7 @@ import {
   unwrap,
   type AppointmentStatus,
 } from "@/lib/salon-api";
+import { formatAppointmentServices } from "@/lib/appointment-display";
 import { SalonPageLayout } from "./salon-page-layout";
 import { SalonEmptyState, SalonSectionCard, salonBtnPrimary } from "./salon-ui";
 import { Clock, Play, CheckCircle2, UserX, Scissors } from "lucide-react";
@@ -160,7 +161,7 @@ export function MySchedule() {
                                 <p className="mt-0.5 flex items-center gap-1.5 text-sm text-slate-600">
                                   <Scissors className="h-3.5 w-3.5 shrink-0 text-violet-500" />
                                   <span className="truncate">
-                                    {a.service?.name ?? "Service"}
+                                    {formatAppointmentServices(a)}
                                     {a.service?.duration_minutes
                                       ? ` · ${a.service.duration_minutes} min`
                                       : ""}

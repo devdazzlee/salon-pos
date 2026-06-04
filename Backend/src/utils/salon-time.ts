@@ -41,8 +41,30 @@ export function generateDaySlots(durationMinutes: number): { start_time: string;
   return slots;
 }
 
+/** Parse YYYY-MM-DD as local calendar day (avoids UTC shift missing appointments). */
 export function startOfDay(dateStr: string): Date {
+  const s = dateStr.trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0, 0);
+  }
   const d = new Date(dateStr);
-  d.setUTCHours(0, 0, 0, 0);
+  d.setHours(0, 0, 0, 0);
   return d;
+}
+
+export function endOfDay(dateStr: string): Date {
+  const s = dateStr.trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d, 23, 59, 59, 999);
+  }
+  const d = new Date(dateStr);
+  d.setHours(23, 59, 59, 999);
+  return d;
+}
+
+/** Inclusive calendar-day range for Prisma DateTime filters */
+export function calendarDayRange(dateStr: string) {
+  return { gte: startOfDay(dateStr), lte: endOfDay(dateStr) };
 }

@@ -67,8 +67,46 @@ export function SalonSalesHistory() {
     return () => clearTimeout(t);
   }, [search, filterDate, fromDate, toDate]);
 
-  const totalAmount = sales.reduce(
-    (s, sale) => s + Number(sale.amount) + Number(sale.tip_amount ?? 0),
+  type GroupedSale = {
+    id: string;
+    sale_date: string;
+    customer: any;
+    employee: any;
+    payment_method: string;
+    serviceLabel: string;
+    lineCount: number;
+    amount: number;
+    tip_amount: number;
+  };
+
+  const groupedSales: GroupedSale[] = (() => {
+    const map = new Map<string, any[]>();
+    for (const sale of sales) {
+      const key = sale.sale_group_id ?? sale.id;
+      const list = map.get(key) ?? [];
+      list.push(sale);
+      map.set(key, list);
+    }
+    return Array.from(map.entries()).map(([key, rows]) => {
+      const first = rows[0];
+      const amount = rows.reduce((s, r) => s + Number(r.amount), 0);
+      const tip = rows.reduce((s, r) => s + Number(r.tip_amount ?? 0), 0);
+      return {
+        id: key,
+        sale_date: first.sale_date,
+        customer: first.customer,
+        employee: first.employee,
+        payment_method: first.payment_method,
+        serviceLabel: rows.map((r) => r.service?.name).filter(Boolean).join(", "),
+        lineCount: rows.length,
+        amount,
+        tip_amount: tip,
+      };
+    });
+  })();
+
+  const totalAmount = groupedSales.reduce(
+    (s, sale) => s + sale.amount + sale.tip_amount,
     0
   );
 
@@ -181,7 +219,7 @@ export function SalonSalesHistory() {
           </SalonFilterBar>
 
           <div className="w-full">
-            {sales.length === 0 ? (
+            {groupedSales.length === 0 ? (
               <SalonEmptyState
                 title="No sales found"
                 description="Try adjusting filters or record a sale from New Sale."
@@ -201,7 +239,7 @@ export function SalonSalesHistory() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sales.map((sale) => (
+                    {groupedSales.map((sale) => (
                       <TableRow key={sale.id}>
                         <TableCell className="whitespace-nowrap text-sm">
                           {formatDate(sale.sale_date)}
@@ -214,14 +252,21 @@ export function SalonSalesHistory() {
                             </p>
                           ) : null}
                         </TableCell>
-                        <TableCell>{sale.service?.name ?? "-"}</TableCell>
+                        <TableCell>
+                          <span>{sale.serviceLabel || "-"}</span>
+                          {sale.lineCount > 1 ? (
+                            <p className="text-xs text-violet-600">
+                              {sale.lineCount} services
+                            </p>
+                          ) : null}
+                        </TableCell>
                         <TableCell>{sale.employee?.name ?? "-"}</TableCell>
                         <TableCell className="font-medium">
-                          Rs {Number(sale.amount).toLocaleString()}
+                          Rs {sale.amount.toLocaleString()}
                         </TableCell>
                         <TableCell>
-                          {Number(sale.tip_amount) > 0
-                            ? `Rs ${Number(sale.tip_amount).toLocaleString()}`
+                          {sale.tip_amount > 0
+                            ? `Rs ${sale.tip_amount.toLocaleString()}`
                             : "-"}
                         </TableCell>
                         <TableCell>

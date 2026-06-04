@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { prisma } from '../prisma/client';
 import { AppError } from '../utils/apiError';
 import {
@@ -10,8 +11,11 @@ import {
   addMinutesToTime,
   generateDaySlots,
   startOfDay,
+  endOfDay,
+  calendarDayRange,
   timesOverlap,
 } from '../utils/salon-time';
+import { normalizeServiceIds } from '../utils/salon-service-ids';
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN', 'RECEPTIONIST', 'BRANCH_MANAGER'];
 const ACTIVE_STATUSES: AppointmentStatus[] = ['SCHEDULED', 'IN_PROGRESS'];
@@ -122,6 +126,10 @@ export class SalonService {
           include: {
             service: true,
             employee: { select: { id: true, name: true } },
+            appointment_services: {
+              orderBy: { sort_order: 'asc' },
+              include: { service: true },
+            },
           },
         },
       },
@@ -185,26 +193,25 @@ export class SalonService {
     ];
   }
 
-  async getAvailableSlots(employeeId: string, dateStr: string, serviceId: string) {
-    const service = await prisma.salonService.findUnique({ where: { id: serviceId } });
-    if (!service) throw new AppError(404, 'Service not found');
+  async getAvailableSlots(employeeId: string, dateStr: string, serviceIds: string[]) {
+    const { totalDuration } = await this.resolveServices(serviceIds);
 
     const date = startOfDay(dateStr);
     const busy = await this.getBusyRanges(employeeId, date);
-    const allSlots = generateDaySlots(service.duration_minutes);
+    const allSlots = generateDaySlots(totalDuration);
 
     return allSlots.filter(
       (slot) => !busy.some((b) => timesOverlap(slot.start_time, slot.end_time, b.start, b.end))
     );
   }
 
-  async getEarliestSlotAcrossStaff(dateStr: string, serviceId: string, branchId?: string) {
+  async getEarliestSlotAcrossStaff(dateStr: string, serviceIds: string[], branchId?: string) {
     const staff = await this.listStaff(branchId);
     let best: { employee_id: string; employee_name: string; start_time: string; end_time: string } | null =
       null;
 
     for (const emp of staff) {
-      const slots = await this.getAvailableSlots(emp.id, dateStr, serviceId);
+      const slots = await this.getAvailableSlots(emp.id, dateStr, serviceIds);
       if (!slots.length) continue;
       const first = slots[0];
       if (!best || first.start_time < best.start_time) {
@@ -224,7 +231,44 @@ export class SalonService {
       customer: true,
       service: true,
       employee: { select: { id: true, name: true } },
+      appointment_services: {
+        orderBy: { sort_order: 'asc' as const },
+        include: { service: true },
+      },
     } as const;
+  }
+
+  private async resolveServices(serviceIds: string[]) {
+    const ids = normalizeServiceIds({ service_ids: serviceIds });
+    if (!ids.length) throw new AppError(400, 'At least one service is required');
+
+    const found = await prisma.salonService.findMany({
+      where: { id: { in: ids }, is_active: true },
+    });
+    if (found.length !== ids.length) {
+      throw new AppError(404, 'One or more services not found');
+    }
+
+    const byId = new Map(found.map((s) => [s.id, s]));
+    const ordered = ids.map((id) => {
+      const s = byId.get(id);
+      if (!s) throw new AppError(404, 'One or more services not found');
+      return s;
+    });
+
+    const totalDuration = ordered.reduce((sum, s) => sum + s.duration_minutes, 0);
+    const totalPrice = ordered.reduce((sum, s) => sum + Number(s.price), 0);
+    return { ordered, totalDuration, totalPrice };
+  }
+
+  private appointmentSubtotal(appt: {
+    service: { price: unknown };
+    appointment_services?: Array<{ price: unknown }>;
+  }) {
+    if (appt.appointment_services?.length) {
+      return appt.appointment_services.reduce((sum, line) => sum + Number(line.price), 0);
+    }
+    return Number(appt.service.price);
   }
 
   private async assertSlotFree(
@@ -244,7 +288,7 @@ export class SalonService {
   private async persistAppointment(
     data: {
       customer_id: string;
-      service_id: string;
+      service_ids: string[];
       employee_id: string;
       appointment_date: Date;
       start_time: string;
@@ -255,21 +299,40 @@ export class SalonService {
     },
     createdBy?: string
   ) {
+    const { ordered } = await this.resolveServices(data.service_ids);
+    const primaryServiceId = ordered[0].id;
+
     try {
-      return await prisma.appointment.create({
-        data: {
-          customer_id: data.customer_id,
-          service_id: data.service_id,
-          employee_id: data.employee_id,
-          appointment_date: data.appointment_date,
-          start_time: data.start_time,
-          end_time: data.end_time,
-          duration_minutes: data.duration_minutes,
-          booking_source: data.booking_source ?? 'WALK_IN',
-          notes: data.notes,
-          created_by: createdBy,
-        },
-        include: this.appointmentInclude(),
+      return await prisma.$transaction(async (tx) => {
+        const appt = await tx.appointment.create({
+          data: {
+            customer_id: data.customer_id,
+            service_id: primaryServiceId,
+            employee_id: data.employee_id,
+            appointment_date: data.appointment_date,
+            start_time: data.start_time,
+            end_time: data.end_time,
+            duration_minutes: data.duration_minutes,
+            booking_source: data.booking_source ?? 'WALK_IN',
+            notes: data.notes,
+            created_by: createdBy,
+          },
+        });
+
+        await tx.appointmentService.createMany({
+          data: ordered.map((s, i) => ({
+            appointment_id: appt.id,
+            service_id: s.id,
+            sort_order: i,
+            duration_minutes: s.duration_minutes,
+            price: s.price,
+          })),
+        });
+
+        return tx.appointment.findUniqueOrThrow({
+          where: { id: appt.id },
+          include: this.appointmentInclude(),
+        });
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -283,7 +346,7 @@ export class SalonService {
   async createAppointmentWithNextAvailable(
     data: {
       customer_id: string;
-      service_id: string;
+      service_ids: string[];
       appointment_date: string;
       booking_source?: BookingSource;
       notes?: string;
@@ -291,8 +354,7 @@ export class SalonService {
     branchId?: string,
     createdBy?: string
   ) {
-    const service = await prisma.salonService.findUnique({ where: { id: data.service_id } });
-    if (!service) throw new AppError(404, 'Service not found');
+    const { totalDuration } = await this.resolveServices(data.service_ids);
 
     const date = startOfDay(data.appointment_date);
     const staff = await this.listStaff(branchId);
@@ -304,7 +366,7 @@ export class SalonService {
     }[] = [];
 
     for (const emp of staff) {
-      const slots = await this.getAvailableSlots(emp.id, data.appointment_date, data.service_id);
+      const slots = await this.getAvailableSlots(emp.id, data.appointment_date, data.service_ids);
       for (const slot of slots) {
         candidates.push({
           employee_id: emp.id,
@@ -327,17 +389,17 @@ export class SalonService {
           pick.employee_id,
           date,
           pick.start_time,
-          service.duration_minutes
+          totalDuration
         );
         return await this.persistAppointment(
           {
             customer_id: data.customer_id,
-            service_id: data.service_id,
+            service_ids: data.service_ids,
             employee_id: pick.employee_id,
             appointment_date: date,
             start_time: pick.start_time,
             end_time: pick.end_time,
-            duration_minutes: service.duration_minutes,
+            duration_minutes: totalDuration,
             booking_source: data.booking_source,
             notes: data.notes,
           },
@@ -357,7 +419,8 @@ export class SalonService {
   async createAppointment(
     data: {
       customer_id: string;
-      service_id: string;
+      service_id?: string;
+      service_ids?: string[];
       employee_id?: string;
       appointment_date: string;
       start_time?: string;
@@ -368,11 +431,16 @@ export class SalonService {
     createdBy?: string,
     branchId?: string
   ) {
+    const serviceIds = normalizeServiceIds({
+      service_id: data.service_id,
+      service_ids: data.service_ids,
+    });
+
     if (data.auto_assign) {
       return this.createAppointmentWithNextAvailable(
         {
           customer_id: data.customer_id,
-          service_id: data.service_id,
+          service_ids: serviceIds,
           appointment_date: data.appointment_date,
           booking_source: data.booking_source,
           notes: data.notes,
@@ -386,26 +454,25 @@ export class SalonService {
       throw new AppError(400, 'employee_id and start_time are required');
     }
 
-    const service = await prisma.salonService.findUnique({ where: { id: data.service_id } });
-    if (!service) throw new AppError(404, 'Service not found');
+    const { totalDuration } = await this.resolveServices(serviceIds);
 
     const date = startOfDay(data.appointment_date);
     const end_time = await this.assertSlotFree(
       data.employee_id,
       date,
       data.start_time,
-      service.duration_minutes
+      totalDuration
     );
 
     return this.persistAppointment(
       {
         customer_id: data.customer_id,
-        service_id: data.service_id,
+        service_ids: serviceIds,
         employee_id: data.employee_id,
         appointment_date: date,
         start_time: data.start_time,
         end_time,
-        duration_minutes: service.duration_minutes,
+        duration_minutes: totalDuration,
         booking_source: data.booking_source,
         notes: data.notes,
       },
@@ -419,27 +486,37 @@ export class SalonService {
     status?: AppointmentStatus;
     from?: string;
     to?: string;
+    before?: string;
   }) {
     const where: Prisma.AppointmentWhereInput = {};
 
     if (filters.date) {
-      where.appointment_date = startOfDay(filters.date);
+      where.appointment_date = calendarDayRange(filters.date);
+    } else if (filters.before) {
+      where.appointment_date = { lt: startOfDay(filters.before) };
     } else if (filters.from || filters.to) {
       where.appointment_date = {};
       if (filters.from) (where.appointment_date as Prisma.DateTimeFilter).gte = startOfDay(filters.from);
-      if (filters.to) (where.appointment_date as Prisma.DateTimeFilter).lte = startOfDay(filters.to);
+      if (filters.to) (where.appointment_date as Prisma.DateTimeFilter).lte = endOfDay(filters.to);
     }
 
     if (filters.employee_id) where.employee_id = filters.employee_id;
     if (filters.status) where.status = filters.status;
 
+    const pastList = Boolean(filters.before);
     return prisma.appointment.findMany({
       where,
-      orderBy: [{ appointment_date: 'asc' }, { start_time: 'asc' }],
+      orderBy: pastList
+        ? [{ appointment_date: 'desc' }, { start_time: 'desc' }]
+        : [{ appointment_date: 'asc' }, { start_time: 'asc' }],
       include: {
         customer: { select: { id: true, name: true, phone_number: true, mobile_number: true } },
         service: true,
         employee: { select: { id: true, name: true } },
+        appointment_services: {
+          orderBy: { sort_order: 'asc' },
+          include: { service: true },
+        },
       },
     });
   }
@@ -468,6 +545,7 @@ export class SalonService {
     data: {
       customer_id?: string;
       service_id?: string;
+      service_ids?: string[];
       employee_id?: string;
       appointment_date?: string;
       start_time?: string;
@@ -476,24 +554,41 @@ export class SalonService {
       status?: AppointmentStatus;
     }
   ) {
-    const appt = await prisma.appointment.findUnique({ where: { id } });
+    const appt = await prisma.appointment.findUnique({
+      where: { id },
+      include: { appointment_services: { orderBy: { sort_order: 'asc' } } },
+    });
     if (!appt) throw new AppError(404, 'Appointment not found');
     if (appt.status === 'COMPLETED') {
       throw new AppError(400, 'Cannot edit a completed appointment');
     }
 
-    const serviceId = data.service_id ?? appt.service_id;
-    const service = await prisma.salonService.findUnique({ where: { id: serviceId } });
-    if (!service) throw new AppError(404, 'Service not found');
+    const serviceIds = data.service_ids?.length
+      ? normalizeServiceIds({ service_ids: data.service_ids })
+      : data.service_id
+        ? normalizeServiceIds({ service_id: data.service_id })
+        : appt.appointment_services.length
+          ? appt.appointment_services.map((l) => l.service_id)
+          : normalizeServiceIds({ service_id: appt.service_id });
+
+    const { ordered, totalDuration } = await this.resolveServices(serviceIds);
+    const primaryServiceId = ordered[0].id;
 
     const employeeId = data.employee_id ?? appt.employee_id;
     const date = data.appointment_date
       ? startOfDay(data.appointment_date)
       : appt.appointment_date;
     const start_time = data.start_time ?? appt.start_time;
-    const end_time = addMinutesToTime(start_time, service.duration_minutes);
+    const end_time = addMinutesToTime(start_time, totalDuration);
+    const servicesChanged = Boolean(data.service_ids?.length || data.service_id);
+    const scheduleChanged = Boolean(
+      data.start_time ||
+        data.employee_id ||
+        data.appointment_date ||
+        servicesChanged
+    );
 
-    if (data.start_time || data.employee_id || data.appointment_date || data.service_id) {
+    if (scheduleChanged) {
       const busy = await this.getBusyRanges(employeeId, date, id);
       if (busy.some((b) => timesOverlap(start_time, end_time, b.start, b.end))) {
         throw new AppError(409, 'This time slot is no longer available');
@@ -501,23 +596,50 @@ export class SalonService {
     }
 
     try {
-      return await prisma.appointment.update({
-        where: { id },
-        data: {
-          ...(data.customer_id && { customer_id: data.customer_id }),
-          ...(data.service_id && { service_id: data.service_id }),
-          ...(data.employee_id && { employee_id: data.employee_id }),
-          ...(data.appointment_date && { appointment_date: date }),
-          ...(data.start_time && { start_time, end_time, duration_minutes: service.duration_minutes }),
-          ...(data.booking_source && { booking_source: data.booking_source }),
-          ...(data.notes !== undefined && { notes: data.notes }),
-          ...(data.status && { status: data.status }),
-        },
-        include: {
-          customer: { select: { id: true, name: true, phone_number: true, mobile_number: true } },
-          service: true,
-          employee: { select: { id: true, name: true } },
-        },
+      return await prisma.$transaction(async (tx) => {
+        const updated = await tx.appointment.update({
+          where: { id },
+          data: {
+            ...(data.customer_id && { customer_id: data.customer_id }),
+            ...(servicesChanged && { service_id: primaryServiceId }),
+            ...(data.employee_id && { employee_id: data.employee_id }),
+            ...(data.appointment_date && { appointment_date: date }),
+            ...(scheduleChanged && {
+              start_time,
+              end_time,
+              duration_minutes: totalDuration,
+            }),
+            ...(data.booking_source && { booking_source: data.booking_source }),
+            ...(data.notes !== undefined && { notes: data.notes }),
+            ...(data.status && { status: data.status }),
+          },
+        });
+
+        if (servicesChanged) {
+          await tx.appointmentService.deleteMany({ where: { appointment_id: id } });
+          await tx.appointmentService.createMany({
+            data: ordered.map((s, i) => ({
+              appointment_id: id,
+              service_id: s.id,
+              sort_order: i,
+              duration_minutes: s.duration_minutes,
+              price: s.price,
+            })),
+          });
+        }
+
+        return tx.appointment.findUniqueOrThrow({
+          where: { id: updated.id },
+          include: {
+            customer: { select: { id: true, name: true, phone_number: true, mobile_number: true } },
+            service: true,
+            employee: { select: { id: true, name: true } },
+            appointment_services: {
+              orderBy: { sort_order: 'asc' },
+              include: { service: true },
+            },
+          },
+        });
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -540,12 +662,16 @@ export class SalonService {
   ) {
     const appt = await prisma.appointment.findUnique({
       where: { id },
-      include: { service: true, employee: true },
+      include: {
+        service: true,
+        employee: true,
+        appointment_services: { orderBy: { sort_order: 'asc' } },
+      },
     });
     if (!appt) throw new AppError(404, 'Appointment not found');
     if (appt.status === 'COMPLETED') throw new AppError(400, 'Already checked out');
 
-    const subtotal = Number(appt.service.price);
+    const subtotal = this.appointmentSubtotal(appt);
     let discount = Number(data.discount_amount ?? 0);
     if (data.discount_percent && data.discount_percent > 0) {
       discount = (subtotal * Number(data.discount_percent)) / 100;
@@ -598,13 +724,13 @@ export class SalonService {
   }
 
   async getCalendarDay(dateStr: string, employeeId?: string, branchId?: string) {
-    const date = startOfDay(dateStr);
+    const dayRange = calendarDayRange(dateStr);
     let staff = await this.listStaff(branchId);
     if (employeeId) staff = staff.filter((s) => s.id === employeeId);
 
     const appointments = await prisma.appointment.findMany({
       where: {
-        appointment_date: date,
+        appointment_date: dayRange,
         ...(employeeId ? { employee_id: employeeId } : {}),
         status: { notIn: ['CANCELLED'] },
       },
@@ -612,12 +738,16 @@ export class SalonService {
         customer: { select: { id: true, name: true, phone_number: true } },
         service: true,
         employee: { select: { id: true, name: true } },
+        appointment_services: {
+          orderBy: { sort_order: 'asc' },
+          include: { service: true },
+        },
       },
     });
 
     const blocks = await prisma.staffBlockedSlot.findMany({
       where: {
-        block_date: date,
+        block_date: dayRange,
         ...(employeeId ? { employee_id: employeeId } : {}),
       },
     });
@@ -628,9 +758,10 @@ export class SalonService {
   async createSalonSale(
     data: {
       customer_id: string;
-      service_id: string;
+      service_id?: string;
+      items?: { service_id: string; amount: number }[];
       employee_id?: string;
-      amount: number;
+      amount?: number;
       tip_amount?: number;
       payment_method: SalonPaymentMethod;
       cash_amount?: number;
@@ -640,6 +771,28 @@ export class SalonService {
     },
     createdBy?: string
   ) {
+    const batchItems = data.items?.filter((i) => i.service_id?.trim());
+    if (batchItems?.length) {
+      return this.createSalonSaleBatch(
+        {
+          customer_id: data.customer_id,
+          items: batchItems,
+          employee_id: data.employee_id,
+          tip_amount: data.tip_amount,
+          payment_method: data.payment_method,
+          cash_amount: data.cash_amount,
+          card_amount: data.card_amount,
+          notes: data.notes,
+          sale_date: data.sale_date,
+        },
+        createdBy
+      );
+    }
+
+    if (!data.service_id) {
+      throw new AppError(400, 'service_id or items is required');
+    }
+
     const service = await prisma.salonService.findUnique({ where: { id: data.service_id } });
     if (!service) throw new AppError(404, 'Service not found');
 
@@ -647,6 +800,10 @@ export class SalonService {
     if (!customer) throw new AppError(404, 'Client not found');
 
     const amount = Number(data.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new AppError(400, 'A valid amount is required');
+    }
+
     const tip = Number(data.tip_amount ?? 0);
     const total = amount + tip;
 
@@ -674,6 +831,98 @@ export class SalonService {
     });
 
     return sale;
+  }
+
+  private async createSalonSaleBatch(
+    data: {
+      customer_id: string;
+      items: { service_id: string; amount: number }[];
+      employee_id?: string;
+      tip_amount?: number;
+      payment_method: SalonPaymentMethod;
+      cash_amount?: number;
+      card_amount?: number;
+      notes?: string;
+      sale_date?: string;
+    },
+    createdBy?: string
+  ) {
+    const items = data.items.filter((i) => i.service_id?.trim());
+    if (!items.length) throw new AppError(400, 'At least one service is required');
+
+    const customer = await prisma.customer.findUnique({ where: { id: data.customer_id } });
+    if (!customer) throw new AppError(404, 'Client not found');
+
+    const serviceIds = [...new Set(items.map((i) => i.service_id))];
+    const services = await prisma.salonService.findMany({
+      where: { id: { in: serviceIds }, is_active: true },
+    });
+    if (services.length !== serviceIds.length) {
+      throw new AppError(404, 'One or more services not found');
+    }
+
+    const normalized = items.map((item) => {
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new AppError(400, 'Each service must have a valid amount');
+      }
+      return { service_id: item.service_id, amount };
+    });
+
+    const subtotal = normalized.reduce((sum, i) => sum + i.amount, 0);
+    const tip = Number(data.tip_amount ?? 0);
+    const total = subtotal + tip;
+
+    let cash = Number(data.cash_amount ?? 0);
+    let card = Number(data.card_amount ?? 0);
+    if (data.payment_method === 'CASH') {
+      cash = total;
+      card = 0;
+    } else if (data.payment_method === 'CARD') {
+      card = total;
+      cash = 0;
+    }
+
+    const saleGroupId = randomUUID();
+    const saleDate = data.sale_date ? startOfDay(data.sale_date) : new Date();
+
+    const sales = await prisma.$transaction(
+      normalized.map((item, index) =>
+        prisma.salonSale.create({
+          data: {
+            sale_group_id: saleGroupId,
+            customer_id: data.customer_id,
+            service_id: item.service_id,
+            employee_id: data.employee_id || null,
+            amount: item.amount,
+            tip_amount: index === 0 ? tip : 0,
+            payment_method: data.payment_method,
+            cash_amount: index === 0 ? cash : null,
+            card_amount: index === 0 ? card : null,
+            notes: data.notes,
+            sale_date: saleDate,
+            created_by: createdBy,
+          },
+          include: {
+            customer: { select: { id: true, name: true, phone_number: true, mobile_number: true } },
+            service: true,
+            employee: { select: { id: true, name: true } },
+          },
+        })
+      )
+    );
+
+    return {
+      sale_group_id: saleGroupId,
+      items: sales,
+      subtotal,
+      tip_amount: tip,
+      total_paid: total,
+      customer: sales[0]?.customer,
+      employee: sales[0]?.employee,
+      payment_method: data.payment_method,
+      sale_date: saleDate,
+    };
   }
 
   async listSalonSales(filters: { date?: string; from?: string; to?: string; search?: string }) {
@@ -728,6 +977,10 @@ export class SalonService {
           customer: { select: { name: true } },
           service: true,
           employee: { select: { name: true } },
+          appointment_services: {
+            orderBy: { sort_order: 'asc' },
+            include: { service: true },
+          },
         },
         orderBy: { start_time: 'asc' },
       }),

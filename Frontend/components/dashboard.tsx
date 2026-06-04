@@ -15,7 +15,6 @@ import {
   SalonBooking,
   SalonAppointments,
   SalonCalendar,
-  SalonCheckout,
   SalonServices,
   SalonClients,
   SalonStaff,
@@ -40,6 +39,10 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
+    if (activeTab === "salon-checkout") {
+      setActiveTab("salon-appointments");
+      return;
+    }
     localStorage.setItem(DASHBOARD_TAB_STORAGE_KEY, activeTab);
   }, [activeTab]);
 
@@ -53,8 +56,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
         return <SalonAppointments />;
       case "salon-calendar":
         return <SalonCalendar />;
-      case "salon-checkout":
-        return <SalonCheckout />;
       case "salon-clients":
         return <SalonClients />;
       case "salon-services":

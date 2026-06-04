@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { salonApi, unwrap } from "@/lib/salon-api";
+import { formatAppointmentServices } from "@/lib/appointment-display";
 import {
   validateSalonClientForm,
   type SalonClientFormErrors,
@@ -388,7 +389,7 @@ export function SalonClients() {
                   <ul className="space-y-2">
                     {viewClient.appointments.map((a: any) => (
                       <li key={a.id} className="rounded border p-2">
-                        {new Date(a.appointment_date).toLocaleDateString()} · {a.service?.name} ·{" "}
+                        {new Date(a.appointment_date).toLocaleDateString()} · {formatAppointmentServices(a)} ·{" "}
                         {a.employee?.name} · Rs{" "}
                         {Number(a.total_paid ?? a.service?.price).toLocaleString()}
                       </li>

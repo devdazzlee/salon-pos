@@ -24,8 +24,14 @@ import { invalidateSalonClientsCache } from "@/hooks/use-salon-clients";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { salonApi, BOOKING_SOURCES, unwrap, type BookingSource } from "@/lib/salon-api";
 import { ClientSearchCombobox } from "./client-search-combobox";
-import { UserPlus, Search, Clock, CheckCircle2 } from "lucide-react";
+import { UserPlus, Search, Clock, CheckCircle2, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  sumServiceDurations,
+  sumServicePrices,
+} from "@/lib/appointment-display";
+import type { SalonInvoiceAppointment } from "@/lib/salon-invoice";
+import { SalonBookingInvoiceDialog } from "./salon-booking-invoice-dialog";
 
 type StaffMode = "specific" | "next_available";
 
@@ -37,6 +43,7 @@ interface SalonAppointmentFormProps {
     client_name?: string;
     client_phone?: string;
     service_id?: string;
+    service_ids?: string[];
     employee_id?: string;
     appointment_date?: string;
     start_time?: string;
@@ -50,7 +57,13 @@ function defaultAppointmentForm(initial?: SalonAppointmentFormProps["initial"]) 
     customer_id: initial?.customer_id ?? "",
     client_name: initial?.client_name ?? "",
     client_phone: initial?.client_phone ?? "",
-    service_id: initial?.service_id ?? "",
+    service_ids:
+      initial?.service_ids?.length
+        ? initial.service_ids
+        : initial?.service_id
+          ? [initial.service_id]
+          : [],
+    pick_service_id: "",
     employee_id: initial?.employee_id ?? "",
     staff_mode: (initial?.employee_id ? "specific" : "next_available") as StaffMode,
     appointment_date:
@@ -74,12 +87,30 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
     employee_name: string;
     start_time: string;
   } | null>(null);
+  const [bookedAppointment, setBookedAppointment] =
+    useState<SalonInvoiceAppointment | null>(null);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   const submitAction = useAsyncAction();
   const createClientAction = useAsyncAction();
   const previewAction = useAsyncAction();
 
   const [form, setForm] = useState(() => defaultAppointmentForm(initial));
+
+  const selectedServices = services.filter((s) => form.service_ids.includes(s.id));
+  const totalDuration = sumServiceDurations(selectedServices);
+  const totalPrice = sumServicePrices(selectedServices);
+
+  const addService = (serviceId: string) => {
+    if (!serviceId || form.service_ids.includes(serviceId)) return;
+    patchForm({ service_ids: [...form.service_ids, serviceId], pick_service_id: "" });
+  };
+
+  const removeService = (serviceId: string) => {
+    patchForm({
+      service_ids: form.service_ids.filter((id) => id !== serviceId),
+    });
+  };
 
   useEffect(() => {
     setBootLoading(true);
@@ -103,14 +134,14 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
       setSlots([]);
       return;
     }
-    if (!form.service_id || !form.appointment_date || !form.employee_id) {
+    if (!form.service_ids.length || !form.appointment_date || !form.employee_id) {
       setSlots([]);
       return;
     }
 
     setLoadingSlots(true);
     salonApi
-      .availableSlots(form.employee_id, form.appointment_date, form.service_id)
+      .availableSlots(form.employee_id, form.appointment_date, form.service_ids)
       .then((res) => setSlots(unwrap(res) ?? []))
       .catch((e) => {
         setSlots([]);
@@ -123,7 +154,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
   }, [
     form.employee_id,
     form.appointment_date,
-    form.service_id,
+    form.service_ids,
     form.staff_mode,
     toast,
   ]);
@@ -138,7 +169,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
       "employee_id" in patch ||
       "staff_mode" in patch ||
       "appointment_date" in patch ||
-      "service_id" in patch;
+      "service_ids" in patch;
     if (clearsSlot) setPreview(null);
     setForm((f) => ({
       ...f,
@@ -179,13 +210,13 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
   };
 
   const previewNextSlot = async () => {
-    if (!form.service_id || !form.appointment_date) {
-      toast({ title: "Select service and date first", variant: "destructive" });
+    if (!form.service_ids.length || !form.appointment_date) {
+      toast({ title: "Add at least one service and pick a date", variant: "destructive" });
       return;
     }
     await previewAction.run(async () => {
       try {
-        const res = await salonApi.earliestSlot(form.appointment_date, form.service_id);
+        const res = await salonApi.earliestSlot(form.appointment_date, form.service_ids);
         const slot = unwrap(res) as {
           employee_name?: string;
           start_time?: string;
@@ -219,8 +250,8 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
       toast({ title: "Select or create a client", variant: "destructive" });
       return;
     }
-    if (!form.service_id) {
-      toast({ title: "Select a service", variant: "destructive" });
+    if (!form.service_ids.length) {
+      toast({ title: "Add at least one service", variant: "destructive" });
       return;
     }
     if (!form.appointment_date) {
@@ -244,7 +275,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
         if (isEdit && initial?.id) {
           await salonApi.updateAppointment(initial.id, {
             customer_id: form.customer_id,
-            service_id: form.service_id,
+            service_ids: form.service_ids,
             employee_id: form.employee_id,
             appointment_date: form.appointment_date,
             start_time: form.start_time,
@@ -252,52 +283,53 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
             notes: form.notes.trim() || undefined,
           });
           toast({ title: "Appointment updated" });
+          onSuccess?.();
         } else if (form.staff_mode === "next_available") {
           const res = await salonApi.createAppointment({
             customer_id: form.customer_id,
-            service_id: form.service_id,
+            service_ids: form.service_ids,
             appointment_date: form.appointment_date,
             booking_source: form.booking_source,
             notes: form.notes.trim() || undefined,
             auto_assign: true,
           });
-          const booked = unwrap(res) as {
-            employee?: { name?: string };
-            start_time?: string;
-          };
-          toast({
-            title: "Appointment booked",
-            description: booked?.employee?.name
-              ? `${booked.employee.name} at ${booked.start_time}`
-              : undefined,
+          const booked = unwrap(res) as SalonInvoiceAppointment;
+          setBookedAppointment({
+            ...booked,
+            customer: booked.customer ?? {
+              name: form.client_name,
+              phone_number: form.client_phone,
+            },
+            notes: form.notes.trim() || booked.notes,
           });
+          setInvoiceOpen(true);
           setForm(defaultAppointmentForm());
           setPreview(null);
           setSlots([]);
         } else {
           const res = await salonApi.createAppointment({
             customer_id: form.customer_id,
-            service_id: form.service_id,
+            service_ids: form.service_ids,
             employee_id: form.employee_id,
             appointment_date: form.appointment_date,
             start_time: form.start_time,
             booking_source: form.booking_source,
             notes: form.notes.trim() || undefined,
           });
-          const booked = unwrap(res) as {
-            employee?: { name?: string };
-            start_time?: string;
-          };
-          toast({
-            title: "Appointment booked",
-            description: booked?.employee?.name
-              ? `${booked.employee.name} at ${booked.start_time}`
-              : undefined,
+          const booked = unwrap(res) as SalonInvoiceAppointment;
+          setBookedAppointment({
+            ...booked,
+            customer: booked.customer ?? {
+              name: form.client_name,
+              phone_number: form.client_phone,
+            },
+            notes: form.notes.trim() || booked.notes,
           });
+          setInvoiceOpen(true);
           setForm(defaultAppointmentForm());
           setSlots([]);
         }
-        onSuccess?.();
+        if (isEdit) onSuccess?.();
       } catch (e) {
         toast({
           title: getApiErrorMessage(e, "Failed to save appointment"),
@@ -393,29 +425,77 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
             <Clock className="h-5 w-5 text-violet-600" />
             Appointment details
           </CardTitle>
-          <CardDescription>Service, staff, date and time</CardDescription>
+          <CardDescription>Add one or more services for this visit</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 pt-6">
-          <div className="space-y-2">
-            <Label>Service *</Label>
-            <Select
-              value={form.service_id}
-              onValueChange={(v) =>
-                patchForm({ service_id: v, start_time: "" })
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select service" />
-              </SelectTrigger>
-              <SelectContent>
-                {services.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name} · Rs {Number(s.price).toLocaleString()} ({s.duration_minutes}{" "}
-                    min)
-                  </SelectItem>
+          <div className="space-y-3">
+            <Label>Services *</Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Select
+                value={form.pick_service_id}
+                onValueChange={(v) => setForm((f) => ({ ...f, pick_service_id: v }))}
+              >
+                <SelectTrigger className="flex-1">
+                  <SelectValue placeholder="Choose a service to add" />
+                </SelectTrigger>
+                <SelectContent>
+                  {services
+                    .filter((s) => !form.service_ids.includes(s.id))
+                    .map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name} · Rs {Number(s.price).toLocaleString()} ({s.duration_minutes}{" "}
+                        min)
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0"
+                disabled={!form.pick_service_id}
+                onClick={() => addService(form.pick_service_id)}
+              >
+                <Plus className="mr-2 h-4 w-4" />
+                Add
+              </Button>
+            </div>
+
+            {selectedServices.length === 0 ? (
+              <p className="text-sm text-amber-600">
+                Add every service the client wants in this visit (e.g. cut + color).
+              </p>
+            ) : (
+              <ul className="space-y-2 rounded-lg border bg-slate-50/80 p-3">
+                {selectedServices.map((s) => (
+                  <li
+                    key={s.id}
+                    className="flex items-center justify-between gap-2 text-sm"
+                  >
+                    <span>
+                      <span className="font-medium text-slate-900">{s.name}</span>
+                      <span className="text-slate-500">
+                        {" "}
+                        · Rs {Number(s.price).toLocaleString()} · {s.duration_minutes} min
+                      </span>
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-slate-500 hover:text-red-600"
+                      onClick={() => removeService(s.id)}
+                      aria-label={`Remove ${s.name}`}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </li>
                 ))}
-              </SelectContent>
-            </Select>
+                <li className="border-t pt-2 text-sm font-medium text-violet-800">
+                  Visit total: {totalDuration} min · Rs {totalPrice.toLocaleString()}
+                </li>
+              </ul>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -470,7 +550,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
                   onClick={previewNextSlot}
                   loading={previewAction.loading}
                   loadingText="Checking..."
-                  disabled={!form.service_id || !form.appointment_date}
+                  disabled={!form.service_ids.length || !form.appointment_date}
                 >
                   Preview next slot
                 </LoadingButton>
@@ -537,7 +617,7 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
             </div>
           </div>
 
-          {form.staff_mode === "specific" && form.service_id && form.employee_id ? (
+          {form.staff_mode === "specific" && form.service_ids.length > 0 && form.employee_id ? (
             <div className="space-y-2">
               <Label className="flex items-center gap-2">
                 Time slot *
@@ -591,6 +671,18 @@ export function SalonAppointmentForm({ onSuccess, initial }: SalonAppointmentFor
           {isEdit ? "Update Appointment" : "Book Appointment"}
         </LoadingButton>
       </div>
+
+      <SalonBookingInvoiceDialog
+        open={invoiceOpen}
+        onOpenChange={(open) => {
+          setInvoiceOpen(open);
+          if (!open) {
+            setBookedAppointment(null);
+            onSuccess?.();
+          }
+        }}
+        appointment={bookedAppointment}
+      />
     </div>
   );
 }
