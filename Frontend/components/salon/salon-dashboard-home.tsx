@@ -52,7 +52,7 @@ export function SalonDashboardHome({ onNavigate }: SalonDashboardHomeProps) {
   const appointments = data?.todayAppointments ?? [];
   const revenue = data?.todayRevenue ?? 0;
   const counts = data?.counts ?? {};
-  const needsAction = (counts.scheduled ?? 0) + (counts.inProgress ?? 0);
+  const needsAction = (data?.pendingCheckouts ?? []).length;
 
   return (
     <SalonPageLayout
@@ -107,11 +107,11 @@ export function SalonDashboardHome({ onNavigate }: SalonDashboardHomeProps) {
               tone="emerald"
             />
             <SalonStatCard
-              label="Pending checkouts"
-              value={pending.length}
+              label="Need action today"
+              value={needsAction}
               icon={<ChevronRight className="h-5 w-5" />}
               tone="violet"
-              onClick={() => onNavigate?.("salon-checkout")}
+              onClick={() => onNavigate?.("salon-appointments")}
             />
           </div>
 
